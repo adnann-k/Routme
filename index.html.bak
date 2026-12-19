@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#f7f9ff">
+<title>ROUT ME — Your journey, figured out.</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head>
+<body>
+<header class="navbar">
+  <a class="brand" href="#">ROUT<span> ME</span></a>
+  <span class="nav-label">YOUR JOURNEY, FIGURED OUT.</span>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="eyebrow"><span class="dot"></span> THE SMARTER WAY TO TRAVEL</div>
+    <h1>Where to<br><span>next?</span></h1>
+    <p class="description">Every destination has a way. We'll help you find yours.</p>
+  </section>
+
+  <section class="planner">
+    <div class="search-wrap">
+      <div class="field">
+        <span class="field-icon start"></span>
+        <div class="field-content">
+          <label for="from">YOUR STARTING POINT</label>
+          <input id="from" placeholder="Search starting location" autocomplete="off">
+        </div>
+      </div>
+      <div id="fromSuggestions" class="suggestions"></div>
+    </div>
+
+    <div class="connector"></div>
+
+    <div class="search-wrap">
+      <div class="field">
+        <span class="field-icon destination"></span>
+        <div class="field-content">
+          <label for="to">YOUR DESTINATION</label>
+          <input id="to" placeholder="Search destination" autocomplete="off">
+        </div>
+      </div>
+      <div id="toSuggestions" class="suggestions"></div>
+    </div>
+
+
+    <div class="train-setting">
+  <span>Avoid trains</span>
+  <button type="button" id="trainToggle"
+          class="switch" role="switch"
+          aria-checked="false" aria-label="Avoid trains">
+    <span></span>
+  </button>
+</div>
+
+<button type="button" id="findRoute">Find my journey <span>→</span></button>
+    <p id="message">BUS · TRAIN · WALK · MORE</p>
+  </section>
+
+  <section id="routeResults" class="route-results" hidden>
+    <h2>Your road route</h2>
+    <p class="route-note">Prototype estimate using the road network. This is not a bus or train itinerary.</p>
+    <div class="route-stats">
+      <div><span>DISTANCE</span><strong id="distance">—</strong></div>
+      <div><span>ESTIMATED ROAD TIME</span><strong id="duration">—</strong></div>
+    </div>
+    <div id="map"></div>
+    <p class="route-note">Road route data: OSRM. Map data: OpenStreetMap contributors. Times are estimates and may differ from actual travel.</p>
+  </section>
+
+  <section class="features">
+    <div><span>01</span><p>Find your way</p></div>
+    <div><span>02</span><p>Know your fare</p></div>
+    <div><span>03</span><p>Travel smarter</p></div>
+  </section>
+</main>
+
+<footer>
+  <span>ROUT ME © 2026</span>
+  <span>MADE FOR THE JOURNEY.</span>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

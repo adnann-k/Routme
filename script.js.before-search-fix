@@ -1,0 +1,335 @@
+const fields = [
+  {
+    input: document.getElementById("from"),
+    box: document.getElementById("fromSuggestions"),
+    selected: null,
+    timer: null
+  },
+  {
+    input: document.getElementById("to"),
+    box: document.getElementById("toSuggestions"),
+    selected: null,
+    timer: null
+  }
+];
+
+const message = document.getElementById("message");
+const results = document.getElementById("routeResults");
+let map = null;
+let routeLayer = null;
+let markers = [];
+
+function closeSuggestions(field) {
+  field.box.classList.remove("show");
+}
+
+function showStatus(field, text) {
+  field.box.innerHTML = "";
+  const status = document.createElement("div");
+  status.className = "suggestion-status";
+  status.textContent = text;
+  field.box.appendChild(status);
+  field.box.classList.add("show");
+}
+
+function formatAddress(p) {
+  return [
+    p.street, p.district, p.city, p.state, p.country
+  ].filter(Boolean).filter((v, i, a) =>
+    a.indexOf(v) === i
+  ).join(", ");
+}
+
+function normalize(value) {
+  return (value || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function removeDuplicates(results) {
+  const seen = new Set();
+
+  return results.filter(place => {
+    const p = place.properties;
+    const key = normalize(p.name) + "|" + normalize(formatAddress(p));
+
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function selectPlace(field, place) {
+  const p = place.properties;
+  const [lon, lat] = place.geometry.coordinates;
+
+  field.selected = {
+    name: p.name,
+    address: formatAddress(p),
+    latitude: lat,
+    longitude: lon,
+    osmId: p.osm_id
+  };
+
+  field.input.value = p.name;
+  closeSuggestions(field);
+  results.hidden = true;
+  message.textContent = `${p.name.toUpperCase()} SELECTED`;
+}
+
+function renderResults(field, data) {
+  field.box.innerHTML = "";
+  const uniqueResults = removeDuplicates(data);
+
+  if (!uniqueResults.length) {
+    showStatus(field, "No matching places found.");
+    return;
+  }
+
+  uniqueResults.forEach(place => {
+    const p = place.properties;
+    const item = document.createElement("div");
+    item.className = "suggestion-item";
+
+    const name = document.createElement("div");
+    name.className = "suggestion-name";
+    name.textContent = p.name || "Unnamed place";
+
+    const address = document.createElement("div");
+    address.className = "suggestion-address";
+    address.textContent = formatAddress(p);
+
+    item.append(name, address);
+    item.addEventListener("click", () => selectPlace(field, place));
+    field.box.appendChild(item);
+  });
+
+  field.box.classList.add("show");
+}
+
+async function searchPlaces(field, query) {
+  showStatus(field, "Searching places...");
+
+  try {
+    const params = new URLSearchParams({
+      q: query,
+      limit: "15",
+      countrycode: "IN",
+      lang: "en"
+    });
+
+    const response = await fetch(
+      `https://photon.komoot.io/api/?${params}`
+    );
+
+    if (!response.ok) throw new Error("Search unavailable");
+
+    const data = await response.json();
+    renderResults(field, data.features || []);
+  } catch (error) {
+    showStatus(field, "Search unavailable. Check your internet connection.");
+  }
+}
+
+fields.forEach(field => {
+  field.input.addEventListener("input", () => {
+    field.selected = null;
+    results.hidden = true;
+    clearTimeout(field.timer);
+
+    const query = field.input.value.trim();
+
+    if (query.length < 3) {
+      closeSuggestions(field);
+      return;
+    }
+
+    field.timer = setTimeout(() => searchPlaces(field, query), 450);
+  });
+
+  field.input.addEventListener("focus", () => {
+    if (field.input.value.trim().length >= 3 && !field.selected) {
+      searchPlaces(field, field.input.value.trim());
+    }
+  });
+});
+
+document.addEventListener("click", event => {
+  fields.forEach(field => {
+    if (!field.box.contains(event.target) &&
+        !field.input.contains(event.target)) {
+      closeSuggestions(field);
+    }
+  });
+});
+
+function displayMap(start, destination, coordinates) {
+  if (!map) {
+    map = L.map("map");
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19
+    }).addTo(map);
+  }
+
+  if (routeLayer) map.removeLayer(routeLayer);
+  markers.forEach(marker => map.removeLayer(marker));
+  markers = [];
+
+  routeLayer = L.geoJSON({
+    type: "Feature",
+    geometry: {
+      type: "LineString",
+      coordinates: coordinates
+    }
+  }, {
+    style: {
+      color: "#2455e8",
+      weight: 5
+    }
+  }).addTo(map);
+
+  markers.push(
+    L.marker([start.latitude, start.longitude])
+      .addTo(map).bindPopup("Starting point: " + start.name),
+    L.marker([destination.latitude, destination.longitude])
+      .addTo(map).bindPopup("Destination: " + destination.name)
+  );
+
+  map.fitBounds(routeLayer.getBounds(), { padding: [25, 25] });
+  setTimeout(() => map.invalidateSize(), 200);
+}
+
+async function findRoute() {
+  const [start, destination] = fields;
+
+  if (!start.selected || !destination.selected) {
+    message.textContent = "SELECT BOTH LOCATIONS FROM THE DROPDOWN.";
+    return;
+  }
+
+  if (
+    start.selected.latitude === destination.selected.latitude &&
+    start.selected.longitude === destination.selected.longitude
+  ) {
+    message.textContent = "CHOOSE TWO DIFFERENT LOCATIONS.";
+    return;
+  }
+
+  const button = document.getElementById("findRoute");
+  button.disabled = true;
+  button.textContent = "Calculating road route...";
+  message.textContent = "CONTACTING ROUTING SERVICE...";
+  results.hidden = true;
+
+  try {
+    const url =
+      `https://router.project-osrm.org/route/v1/driving/` +
+      `${start.selected.longitude},${start.selected.latitude};` +
+      `${destination.selected.longitude},${destination.selected.latitude}` +
+      `?overview=full&geometries=geojson`;
+
+    const response = await fetch(url);
+
+    if (!response.ok) throw new Error("Routing service unavailable");
+
+    const data = await response.json();
+
+    if (data.code !== "Ok" || !data.routes || !data.routes.length) {
+      throw new Error("No road route found");
+    }
+
+    const route = data.routes[0];
+
+    document.getElementById("distance").textContent =
+      (route.distance / 1000).toFixed(1) + " km";
+
+    const minutes = Math.round(route.duration / 60);
+    const hours = Math.floor(minutes / 60);
+    const remaining = minutes % 60;
+
+    document.getElementById("duration").textContent =
+      hours > 0 ? `${hours} hr ${remaining} min` : `${minutes} min`;
+
+    results.hidden = false;
+
+    displayMap(
+      start.selected,
+      destination.selected,
+      route.geometry.coordinates
+    );
+
+    message.textContent = "ROAD ROUTE CALCULATED.";
+    results.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  } catch (error) {
+    message.textContent =
+      "ROUTE UNAVAILABLE. PLEASE TRY AGAIN LATER.";
+    console.error(error);
+  } finally {
+    button.disabled = false;
+    button.innerHTML = 'Find my journey <span>→</span>';
+  }
+}
+
+document.getElementById("findRoute").addEventListener("click", findRoute);
+\n
+// ROUT ME train preference toggle
+const trainToggle = document.getElementById("trainToggle");
+
+if (trainToggle) {
+  let avoidTrains =
+    localStorage.getItem("routmeTrainPreference") === "avoid";
+
+  function updateTrainToggle() {
+    trainToggle.classList.toggle("active", avoidTrains);
+    trainToggle.setAttribute("aria-checked", String(avoidTrains));
+  }
+
+  trainToggle.addEventListener("click", () => {
+    avoidTrains = !avoidTrains;
+    localStorage.setItem(
+      "routmeTrainPreference",
+      avoidTrains ? "avoid" : "allow"
+    );
+    updateTrainToggle();
+  });
+
+  updateTrainToggle();
+}
+
+// Reliable autocomplete requests; ignore outdated responses
+const searchVersions = new Map();
+
+async function searchPlaces(field, query) {
+  const version = (searchVersions.get(field) || 0) + 1;
+  searchVersions.set(field, version);
+
+  showStatus(field, "Searching places...");
+
+  try {
+    const params = new URLSearchParams({
+      q: query,
+      limit: "15",
+      countrycode: "IN",
+      lang: "en"
+    });
+
+    const response = await fetch(
+      "https://photon.komoot.io/api/?" + params
+    );
+
+    if (!response.ok) throw new Error("Search unavailable");
+
+    const data = await response.json();
+
+    if (searchVersions.get(field) !== version) return;
+
+    renderResults(field, data.features || []);
+  } catch (error) {
+    if (searchVersions.get(field) !== version) return;
+    showStatus(field, "Search unavailable. Check your internet connection.");
+  }
+}

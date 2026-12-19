@@ -1,0 +1,254 @@
+===== HTML =====
+     1	<!DOCTYPE html>
+     2	<html lang="en">
+     3	<head>
+     4	<meta charset="UTF-8">
+     5	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+     6	<meta name="theme-color" content="#f7f9ff">
+     7	<title>ROUT ME — Your journey, figured out.</title>
+     8	<link rel="stylesheet" href="style.css">
+     9	<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    10	</head>
+    11	<body>
+    12	<header class="navbar">
+    13	  <a class="brand" href="#">ROUT<span> ME</span></a>
+    14	  <span class="nav-label">YOUR JOURNEY, FIGURED OUT.</span>
+    15	</header>
+    16	
+    17	<main>
+    18	  <section class="hero">
+    19	    <div class="eyebrow"><span class="dot"></span> THE SMARTER WAY TO TRAVEL</div>
+    20	    <h1>Where to<br><span>next?</span></h1>
+    21	    <p class="description">Every destination has a way. We'll help you find yours.</p>
+    22	  </section>
+    23	
+    24	  <section class="planner">
+    25	    <div class="search-wrap">
+    26	      <div class="field">
+    27	        <span class="field-icon start"></span>
+    28	        <div class="field-content">
+    29	          <label for="from">YOUR STARTING POINT</label>
+    30	          <input id="from" placeholder="Search starting location" autocomplete="off">
+    31	        </div>
+    32	      </div>
+    33	      <div id="fromSuggestions" class="suggestions"></div>
+    34	    </div>
+    35	
+    36	    <div class="connector"></div>
+    37	
+    38	    <div class="search-wrap">
+    39	      <div class="field">
+    40	        <span class="field-icon destination"></span>
+    41	        <div class="field-content">
+    42	          <label for="to">YOUR DESTINATION</label>
+    43	          <input id="to" placeholder="Search destination" autocomplete="off">
+    44	        </div>
+    45	      </div>
+    46	      <div id="toSuggestions" class="suggestions"></div>
+    47	    </div>
+    48	
+    49	
+    50	    <div class="train-preference">
+    51	      <label for="trainPreference">TRAIN PREFERENCE</label>
+    52	      
+    53	
+    54	
+    55	    </div>
+    56	
+    57	    
+    58	<div class="train-setting">
+    59	  <span>Avoid trains</span>
+    60	  <button type="button" id="trainToggle"
+    61	          class="switch" role="switch"
+    62	          aria-checked="false" aria-label="Avoid trains">
+    63	    <span></span>
+    64	  </button>
+    65	</div>
+    66	
+    67	>Find my journey <span>→</span></button>
+    68	    <p id="message">BUS · TRAIN · WALK · MORE</p>
+    69	  </section>
+    70	
+    71	  <section id="routeResults" class="route-results" hidden>
+    72	    <h2>Your road route</h2>
+    73	    <p class="route-note">Prototype estimate using the road network. This is not a bus or train itinerary.</p>
+    74	    <div class="route-stats">
+    75	      <div><span>DISTANCE</span><strong id="distance">—</strong></div>
+    76	      <div><span>ESTIMATED ROAD TIME</span><strong id="duration">—</strong></div>
+    77	    </div>
+    78	    <div id="map"></div>
+    79	    <p class="route-note">Road route data: OSRM. Map data: OpenStreetMap contributors. Times are estimates and may differ from actual travel.</p>
+    80	  </section>
+    81	
+    82	  <section class="features">
+    83	    <div><span>01</span><p>Find your way</p></div>
+    84	    <div><span>02</span><p>Know your fare</p></div>
+    85	    <div><span>03</span><p>Travel smarter</p></div>
+===== JAVASCRIPT =====
+     1	const fields = [
+     2	  {
+     3	    input: document.getElementById("from"),
+     4	    box: document.getElementById("fromSuggestions"),
+     5	    selected: null,
+     6	    timer: null
+     7	  },
+     8	  {
+     9	    input: document.getElementById("to"),
+    10	    box: document.getElementById("toSuggestions"),
+    11	    selected: null,
+    12	    timer: null
+    13	  }
+    14	];
+    15	
+    16	const message = document.getElementById("message");
+    17	const results = document.getElementById("routeResults");
+    18	let map = null;
+    19	let routeLayer = null;
+    20	let markers = [];
+    21	
+    22	function closeSuggestions(field) {
+    23	  field.box.classList.remove("show");
+    24	}
+    25	
+    26	function showStatus(field, text) {
+    27	  field.box.innerHTML = "";
+    28	  const status = document.createElement("div");
+    29	  status.className = "suggestion-status";
+    30	  status.textContent = text;
+   105	    item.addEventListener("click", () => selectPlace(field, place));
+   106	    field.box.appendChild(item);
+   107	  });
+   108	
+   109	  field.box.classList.add("show");
+   110	}
+   111	
+   112	async function searchPlaces(field, query) {
+   113	  showStatus(field, "Searching places...");
+   114	
+   115	  try {
+   116	    const params = new URLSearchParams({
+   117	      q: query,
+   118	      limit: "15",
+   119	      countrycode: "IN",
+   120	      lang: "en"
+   121	    });
+   122	
+   123	    const response = await fetch(
+   124	      `https://photon.komoot.io/api/?${params}`
+   125	    );
+   126	
+   127	    if (!response.ok) throw new Error("Search unavailable");
+   128	
+   129	    const data = await response.json();
+   130	    renderResults(field, data.features || []);
+   131	  } catch (error) {
+   132	    showStatus(field, "Search unavailable. Check your internet connection.");
+   133	  }
+   134	}
+   135	
+   136	fields.forEach(field => {
+   137	  field.input.addEventListener("input", () => {
+   138	    field.selected = null;
+   139	    results.hidden = true;
+   140	    clearTimeout(field.timer);
+   141	
+   142	    const query = field.input.value.trim();
+   143	
+   144	    if (query.length < 3) {
+   145	      closeSuggestions(field);
+   146	      return;
+   147	    }
+   148	
+   149	    field.timer = setTimeout(() => searchPlaces(field, query), 450);
+   150	  });
+   151	
+   152	  field.input.addEventListener("focus", () => {
+   153	    if (field.input.value.trim().length >= 3 && !field.selected) {
+   154	      searchPlaces(field, field.input.value.trim());
+   155	    }
+   156	  });
+   157	});
+   158	
+   159	document.addEventListener("click", event => {
+   160	  fields.forEach(field => {
+   161	    if (!field.box.contains(event.target) &&
+   162	        !field.input.contains(event.target)) {
+   163	      closeSuggestions(field);
+   164	    }
+   165	  });
+   166	});
+   167	
+   168	function displayMap(start, destination, coordinates) {
+   169	  if (!map) {
+   170	    map = L.map("map");
+   171	    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+   172	      attribution: '&copy; OpenStreetMap contributors',
+   173	      maxZoom: 19
+   174	    }).addTo(map);
+   175	  }
+   300	    trainPreference = button.dataset.value;
+   301	    localStorage.setItem("routmeTrainPreference", trainPreference);
+   302	    updateTrainChoice();
+   303	  });
+   304	});
+   305	
+   306	updateTrainChoice();
+   307	
+   308	
+   309	// ROUT ME train preference toggle
+   310	const trainToggle = document.getElementById("trainToggle");
+   311	
+   312	if (trainToggle) {
+   313	  let avoidTrains =
+   314	    localStorage.getItem("routmeTrainPreference") === "avoid";
+   315	
+   316	  function updateTrainToggle() {
+   317	    trainToggle.classList.toggle("active", avoidTrains);
+   318	    trainToggle.setAttribute("aria-checked", String(avoidTrains));
+   319	  }
+   320	
+   321	  trainToggle.addEventListener("click", () => {
+   322	    avoidTrains = !avoidTrains;
+   323	    localStorage.setItem(
+   324	      "routmeTrainPreference",
+   325	      avoidTrains ? "avoid" : "allow"
+   326	    );
+   327	    updateTrainToggle();
+   328	  });
+   329	
+   330	  updateTrainToggle();
+   331	}
+   332	
+   333	// Reliable autocomplete requests; ignore outdated responses
+   334	const searchVersions = new Map();
+   335	
+   336	async function searchPlaces(field, query) {
+   337	  const version = (searchVersions.get(field) || 0) + 1;
+   338	  searchVersions.set(field, version);
+   339	
+   340	  showStatus(field, "Searching places...");
+   341	
+   342	  try {
+   343	    const params = new URLSearchParams({
+   344	      q: query,
+   345	      limit: "15",
+   346	      countrycode: "IN",
+   347	      lang: "en"
+   348	    });
+   349	
+   350	    const response = await fetch(
+   351	      "https://photon.komoot.io/api/?" + params
+   352	    );
+   353	
+   354	    if (!response.ok) throw new Error("Search unavailable");
+   355	
+   356	    const data = await response.json();
+   357	
+   358	    if (searchVersions.get(field) !== version) return;
+   359	
+   360	    renderResults(field, data.features || []);
+   361	  } catch (error) {
+   362	    if (searchVersions.get(field) !== version) return;
+   363	    showStatus(field, "Search unavailable. Check your internet connection.");
+   364	  }
+   365	}

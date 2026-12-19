@@ -3,13 +3,15 @@ const fields = [
     input: document.getElementById("from"),
     box: document.getElementById("fromSuggestions"),
     selected: null,
-    timer: null
+    timer: null,
+    requestId: 0
   },
   {
     input: document.getElementById("to"),
     box: document.getElementById("toSuggestions"),
     selected: null,
-    timer: null
+    timer: null,
+    requestId: 0
   }
 ];
 
@@ -71,17 +73,19 @@ function selectPlace(field, place) {
   const p = place.properties;
   const [lon, lat] = place.geometry.coordinates;
 
+  const placeName = p.name || formatAddress(p) || "Selected place";
+
   field.selected = {
-    name: p.name,
+    name: placeName,
     address: formatAddress(p),
     latitude: lat,
     longitude: lon,
     osmId: p.osm_id
   };
 
-  field.input.value = p.name;
+  field.input.value = placeName;
   closeSuggestions(field);
-  message.textContent = `${p.name.toUpperCase()} SELECTED`;
+  message.textContent = `${placeName.toUpperCase()} SELECTED`;
 }
 
 function renderResults(field, results) {
@@ -120,14 +124,15 @@ function renderResults(field, results) {
 }
 
 async function searchPlaces(field, query) {
+  const myRequest = ++field.requestId;
   showStatus(field, "Searching places...");
 
   try {
     const params = new URLSearchParams({
       q: query,
       limit: "15",
-      countrycode: "IN",
-      lang: "en"
+      lang: "en",
+      bbox: "68,6,98,36" // roughly India, so results stay local
     });
 
     const response = await fetch(
@@ -137,9 +142,11 @@ async function searchPlaces(field, query) {
     if (!response.ok) throw new Error("Search unavailable");
 
     const data = await response.json();
+    if (myRequest !== field.requestId) return; // a newer search replaced this one
     renderResults(field, data.features || []);
 
   } catch (error) {
+    if (myRequest !== field.requestId) return;
     showStatus(field, "Search unavailable. Check your internet connection.");
   }
 }
@@ -177,6 +184,36 @@ document.addEventListener("click", event => {
   });
 });
 
+// ---- Train preference (saved on this phone) ----
+const trainToggle = document.getElementById("trainToggle");
+const trainLabel = document.getElementById("trainLabel");
+const TRAIN_KEY = "routme_allow_trains";
+let allowTrains = true;
+
+try {
+  if (localStorage.getItem(TRAIN_KEY) === "false") allowTrains = false;
+} catch (error) {
+  // storage unavailable: just keep the default (trains allowed)
+}
+
+function renderTrainToggle() {
+  trainToggle.setAttribute("aria-checked", String(allowTrains));
+  trainLabel.textContent = allowTrains ? "Trains allowed" : "Avoiding trains";
+}
+
+trainToggle.addEventListener("click", () => {
+  allowTrains = !allowTrains;
+  try {
+    localStorage.setItem(TRAIN_KEY, String(allowTrains));
+  } catch (error) {}
+  renderTrainToggle();
+  message.textContent = allowTrains ? "TRAINS ALLOWED" : "AVOIDING TRAINS";
+});
+
+renderTrainToggle();
+// turn on the slide animation only after the first draw, so it does not animate on page load
+requestAnimationFrame(() => trainToggle.classList.add("ready"));
+
 document.getElementById("findRoute").addEventListener("click", () => {
   const [start, destination] = fields;
 
@@ -190,4 +227,5 @@ document.getElementById("findRoute").addEventListener("click", () => {
 
   console.log("Starting point:", start.selected);
   console.log("Destination:", destination.selected);
+  console.log("Allow trains:", allowTrains);
 });
